@@ -5,6 +5,7 @@ const STORE_KEY = 'selma-mail.v1';
 const BACKUP_KEY = 'selma-mail.backup';
 const REMIND_AFTER_CHANGES = 5;
 const SLOW_AFTER_DAYS = 21;
+const BIRTHDAY_SOON_DAYS = 35;
 // Anything sent this close to a birthday counts as the birthday mail.
 const BIRTHDAY_MAIL_DAYS = 42;
 adoptOldStorage();
@@ -154,7 +155,7 @@ function birthdayInfo(c) {
   const daysAway = Math.round((next - today) / 864e5);
 
   if (daysAway === 0) return { text: `${text} · today`, soon: true, daysAway };
-  if (daysAway <= 21) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true, daysAway };
+  if (daysAway <= BIRTHDAY_SOON_DAYS) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true, daysAway };
   return { text, soon: false, daysAway };
 }
 
