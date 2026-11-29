@@ -168,6 +168,17 @@ function birthdayMailSent(c) {
   });
 }
 
+// The birthday line for someone on the write-next list, however far off the birthday is.
+function listedBirthday(c) {
+  const info = c && birthdayInfo(c);
+  if (!info) return '';
+  const { daysAway, soon } = info;
+  const away = daysAway > 60 ? ` · in about ${Math.round(daysAway / 30.4)} months` : ` · in ${plural(daysAway, 'day')}`;
+  const sent = birthdayMailSent(c);
+  const text = (soon ? info.text : info.text + away) + (sent ? ' · something already sent' : '');
+  return `<p class="meta${soon && !sent ? ' soon' : ''}">${esc(text)}</p>`;
+}
+
 // A person's name; opens their address when they are in the address book.
 function nameLink(name, contact) {
   return contact
@@ -343,6 +354,7 @@ function renderWriteNext() {
       <div class="who">
         <b>${nameLink(item.name, findContactByName(item.name))}</b>
         <p class="meta">${[item.note && esc(item.note), `added ${addedWhen(item.addedDate)}`].filter(Boolean).join(' · ')}</p>
+        ${listedBirthday(findContactByName(item.name))}
       </div>
       <div class="actions">
         <button class="link" data-action="write-now" data-id="${item.id}">Log a mailing</button>
