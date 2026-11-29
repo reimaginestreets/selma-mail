@@ -228,8 +228,23 @@ input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-
 
 /* Contacts */
 .contact { display: flex; gap: 16px; justify-content: space-between; align-items: flex-start; }
-.contact address { font-style: normal; white-space: pre-line; margin-top: 4px; overflow-wrap: anywhere; }
+.contact address, #address-text { font-style: normal; white-space: pre-line; margin-top: 4px; overflow-wrap: anywhere; }
 .contact-actions { display: flex; flex-direction: column; gap: 8px; align-items: stretch; flex: none; }
+
+/* A name that opens the person's address */
+.name-link {
+  font: inherit;
+  color: inherit;
+  text-align: left;
+  background: none; border: 0; padding: 0;
+  cursor: pointer;
+  text-decoration: underline;
+  text-decoration-color: var(--sage);
+  text-decoration-thickness: 1px;
+  text-underline-offset: 4px;
+}
+.name-link:hover { color: var(--sage-text); }
+#address-birthday:empty, #address-notes:empty { display: none; }
 
 /* Empty states */
 .empty { text-align: center; padding: 48px 20px; color: var(--muted); }
@@ -367,6 +382,8 @@ footer .btn { font-size: 14px; padding: 7px 12px; }
   .mailing { flex-wrap: wrap; }
   .mailing-side { flex: 1 1 100%; flex-direction: row; align-items: center; justify-content: space-between; padding-left: 54px; }
   .contact { flex-direction: column; }
+  .write-next-list li { flex-wrap: wrap; }
+  .write-next-list .who { flex: 1 1 100%; }
   .contact-actions { flex-direction: row; flex-wrap: wrap; }
   .row { grid-template-columns: 1fr; }
   .calendar { grid-template-columns: repeat(2, 1fr); gap: 22px 20px; }

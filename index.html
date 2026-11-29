@@ -217,6 +217,40 @@
     </form>
   </dialog>
 
+  <!-- Write next: edit -->
+  <dialog id="write-next-dialog">
+    <form id="write-next-edit-form">
+      <h2>Edit write next</h2>
+      <label>Name
+        <input name="name" list="contact-names" required autocomplete="off">
+      </label>
+      <label>Note <span class="optional">optional</span>
+        <input name="note" autocomplete="off">
+      </label>
+      <div class="dialog-actions">
+        <span class="spacer"></span>
+        <button type="button" class="btn quiet" data-action="close-dialog">Cancel</button>
+        <button type="submit" class="btn primary">Save</button>
+      </div>
+    </form>
+  </dialog>
+
+  <!-- Address at a glance -->
+  <dialog id="address-dialog" aria-labelledby="address-name">
+    <div class="dialog-body">
+      <h2 id="address-name"></h2>
+      <address id="address-text"></address>
+      <p class="meta" id="address-birthday"></p>
+      <p class="note" id="address-notes"></p>
+      <div class="dialog-actions">
+        <button class="btn quiet" data-action="edit-contact" data-id="">Edit</button>
+        <span class="spacer"></span>
+        <button class="btn quiet" data-action="close-dialog">Close</button>
+        <button class="btn primary" data-action="copy-address" data-id="">Copy address</button>
+      </div>
+    </div>
+  </dialog>
+
   <!-- Restore from backup -->
   <dialog id="import-dialog">
     <div class="dialog-body">

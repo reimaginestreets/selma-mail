@@ -5,6 +5,8 @@ const STORE_KEY = 'selma-mail.v1';
 const BACKUP_KEY = 'selma-mail.backup';
 const REMIND_AFTER_CHANGES = 5;
 const SLOW_AFTER_DAYS = 21;
+// Anything sent this close to a birthday counts as the birthday mail.
+const BIRTHDAY_MAIL_DAYS = 42;
 adoptOldStorage();
 const state = loadState();
 const backup = loadBackupInfo();
@@ -16,9 +18,13 @@ const contactDialog = $('#contact-dialog');
 const contactForm = $('#contact-form');
 
 const importDialog = $('#import-dialog');
+const addressDialog = $('#address-dialog');
+const writeNextDialog = $('#write-next-dialog');
+const writeNextEditForm = $('#write-next-edit-form');
 
 let editingMailingId = null;
 let editingContactId = null;
+let editingWriteNextId = null;
 let pendingImport = null;
 let calendarYear = new Date().getFullYear();
 let calendarDay = null;
@@ -147,14 +153,33 @@ function birthdayInfo(c) {
   if (next < today) next = new Date(today.getFullYear() + 1, month, day);
   const daysAway = Math.round((next - today) / 864e5);
 
-  if (daysAway === 0) return { text: `${text} · today`, soon: true };
-  if (daysAway <= 21) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true };
-  return { text, soon: false };
+  if (daysAway === 0) return { text: `${text} · today`, soon: true, daysAway };
+  if (daysAway <= 21) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true, daysAway };
+  return { text, soon: false, daysAway };
+}
+
+// Whether something already went to this person ahead of their coming birthday.
+function birthdayMailSent(c) {
+  const { daysAway } = birthdayInfo(c);
+  const name = c.name.trim().toLowerCase();
+  return state.mailings.some((m) => {
+    const isTheirs = m.toContactId ? m.toContactId === c.id : m.toName.trim().toLowerCase() === name;
+    return isTheirs && daysBetween(m.sentDate, todayStr()) + daysAway <= BIRTHDAY_MAIL_DAYS;
+  });
+}
+
+// A person's name; opens their address when they are in the address book.
+function nameLink(name, contact) {
+  return contact
+    ? `<button class="name-link" data-action="show-address" data-id="${contact.id}" title="Show address">${esc(name)}</button>`
+    : esc(name);
 }
 
 let toastTimer;
 function toast(message) {
   const el = $('#toast');
+  // An open dialog covers the page, so show the message inside it.
+  (document.querySelector('dialog[open]') ?? document.body).append(el);
   el.textContent = message;
   el.classList.add('show');
   clearTimeout(toastTimer);
@@ -273,7 +298,7 @@ function mailingCard(m) {
   return `<article class="card mailing">
     <div class="mailing-icon ${m.type}">${TYPE_ICONS[m.type]}</div>
     <div class="mailing-body">
-      <h3>${esc(recipientName(m))}</h3>
+      <h3>${nameLink(recipientName(m), contactById(m.toContactId))}</h3>
       <p class="meta">${meta.filter(Boolean).join(' · ')}</p>
       ${m.notes ? `<p class="note">${esc(m.notes)}</p>` : ''}
       ${nudge}
@@ -313,27 +338,29 @@ function renderContacts() {
   list.innerHTML = html;
 }
 
-// People to write to soon, plus a gentle suggestion for birthdays coming up.
+// People to write to soon, plus a gentle suggestion for birthdays coming up
+// (unless something is already on its way for it).
 function renderWriteNext() {
   const items = [...state.writeNext].sort((a, b) => a.addedDate.localeCompare(b.addedDate));
   $('#write-next-count').textContent = items.length ? `${items.length} on your list` : '';
 
   const rows = items.map((item) => `<li>
       <div class="who">
-        <b>${esc(item.name)}</b>
+        <b>${nameLink(item.name, findContactByName(item.name))}</b>
         <p class="meta">${[item.note && esc(item.note), `added ${addedWhen(item.addedDate)}`].filter(Boolean).join(' · ')}</p>
       </div>
       <div class="actions">
         <button class="link" data-action="write-now" data-id="${item.id}">Log a mailing</button>
+        <button class="link quiet" data-action="edit-write-next" data-id="${item.id}" aria-label="Edit ${esc(item.name)} on the list">Edit</button>
         <button class="link quiet" data-action="remove-write-next" data-id="${item.id}" aria-label="Remove ${esc(item.name)} from the list">Remove</button>
       </div>
     </li>`);
 
   const suggestions = state.contacts
-    .filter((c) => birthdayInfo(c)?.soon && !onWriteNext(c.name))
+    .filter((c) => birthdayInfo(c)?.soon && !onWriteNext(c.name) && !birthdayMailSent(c))
     .map((c) => `<li class="suggestion">
       <div class="who">
-        <b>${esc(c.name)}</b>
+        <b>${nameLink(c.name, c)}</b>
         <p class="meta soon">${esc(birthdayInfo(c).text)}</p>
       </div>
       <div class="actions">
@@ -383,6 +410,41 @@ $('#write-next-form').addEventListener('submit', (e) => {
   form.reset();
   form.elements.name.focus();
 });
+
+function openWriteNextDialog(item) {
+  editingWriteNextId = item.id;
+  writeNextEditForm.elements.name.value = item.name;
+  writeNextEditForm.elements.note.value = item.note ?? '';
+  writeNextDialog.showModal();
+}
+
+writeNextEditForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const name = writeNextEditForm.elements.name.value.trim();
+  if (!name) return;
+  const item = state.writeNext.find((i) => i.id === editingWriteNextId);
+  const clash = onWriteNext(name);
+  if (clash && clash !== item) {
+    toast(`${name} is already on your list`);
+    return;
+  }
+  Object.assign(item, { name, note: writeNextEditForm.elements.note.value.trim(), updatedAt: new Date().toISOString() });
+  saveState();
+  render();
+  writeNextDialog.close();
+  toast('List updated');
+});
+
+function openAddressDialog(c) {
+  const address = formatAddress({ ...c, name: '' });
+  const birthday = birthdayInfo(c);
+  $('#address-name').textContent = c.name;
+  $('#address-text').textContent = address || 'No address saved yet.';
+  $('#address-birthday').textContent = birthday?.text ?? '';
+  $('#address-notes').textContent = c.notes ?? '';
+  for (const button of addressDialog.querySelectorAll('[data-id]')) button.dataset.id = c.id;
+  addressDialog.showModal();
+}
 
 function contactCard(c) {
   const sent = state.mailings.filter((m) => m.toContactId === c.id);
@@ -729,7 +791,11 @@ function mergeBackup(data) {
 
   let newListed = 0;
   for (const incoming of data.writeNext ?? []) {
-    if (state.writeNext.some((item) => item.id === incoming.id) || onWriteNext(incoming.name)) continue;
+    const existing = state.writeNext.find((item) => item.id === incoming.id) ?? onWriteNext(incoming.name);
+    if (existing) {
+      if (isNewer(incoming, existing)) Object.assign(existing, incoming, { id: existing.id });
+      continue;
+    }
     state.writeNext.push(incoming);
     newListed += 1;
   }
@@ -780,9 +846,14 @@ document.addEventListener('click', (e) => {
       break;
     }
     case 'add-write-next': addToWriteNext(contactById(id).name); break;
+    case 'edit-write-next': openWriteNextDialog(state.writeNext.find((i) => i.id === id)); break;
+    case 'show-address': openAddressDialog(contactById(id)); break;
     case 'remove-write-next': removeFromWriteNext(id); break;
     case 'new-contact': openContactDialog(); break;
-    case 'edit-contact': openContactDialog(contactById(id)); break;
+    case 'edit-contact':
+      addressDialog.close();
+      openContactDialog(contactById(id));
+      break;
     case 'delete-contact': deleteContact(); break;
     case 'copy-address': copyAddress(id); break;
     case 'close-dialog': target.closest('dialog').close(); break;
