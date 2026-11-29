@@ -4,7 +4,6 @@
 const STORE_KEY = 'selma-mail.v1';
 const BACKUP_KEY = 'selma-mail.backup';
 const REMIND_AFTER_CHANGES = 5;
-const SLOW_AFTER_DAYS = 21;
 const BIRTHDAY_SOON_DAYS = 35;
 // Anything sent this close to a birthday counts as the birthday mail.
 const BIRTHDAY_MAIL_DAYS = 42;
@@ -281,7 +280,6 @@ function mailingCard(m) {
     : [TYPE_LABELS[m.type], from && `from ${esc(from)}`, destination && `to ${esc(destination)}`, `sent ${formatDay(m.sentDate)}`];
 
   let status;
-  let nudge = '';
   if (byHand) {
     status = '<span class="pill arrived">By hand</span>';
   } else if (m.arrivedDate) {
@@ -289,9 +287,6 @@ function mailingCard(m) {
     status = `<span class="pill arrived" title="Arrived ${formatDay(m.arrivedDate)}">${days === 0 ? 'Same day' : plural(days, 'day')}</span>`;
   } else {
     const days = Math.max(0, daysBetween(m.sentDate, todayStr()));
-    if (days >= SLOW_AFTER_DAYS) {
-      nudge = `<p class="meta soon">On its way for ${Math.floor(days / 7)} weeks — worth asking if it arrived?</p>`;
-    }
     status = `<span class="pill travelling">On its way · day ${days + 1}</span>
       <button class="link" data-action="mark-arrived" data-id="${m.id}">It arrived</button>`;
   }
@@ -302,7 +297,6 @@ function mailingCard(m) {
       <h3>${nameLink(recipientName(m), contactById(m.toContactId))}</h3>
       <p class="meta">${meta.filter(Boolean).join(' · ')}</p>
       ${m.notes ? `<p class="note">${esc(m.notes)}</p>` : ''}
-      ${nudge}
       <p class="meta"><button class="link" data-action="edit-mailing" data-id="${m.id}">Edit</button></p>
     </div>
     <div class="mailing-side">${status}</div>
