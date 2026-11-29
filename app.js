@@ -57,8 +57,12 @@ function loadState() {
   return { mailings: [], contacts: [], writeNext: [] };
 }
 
-function saveState() {
+function storeState() {
   localStorage.setItem(STORE_KEY, JSON.stringify(state));
+}
+
+function saveState() {
+  storeState();
   backup.changes += 1;
   saveBackupInfo();
 }
@@ -152,10 +156,11 @@ function birthdayInfo(c) {
   let next = new Date(today.getFullYear(), month, day);
   if (next < today) next = new Date(today.getFullYear() + 1, month, day);
   const daysAway = Math.round((next - today) / 864e5);
+  const date = [next.getFullYear(), String(next.getMonth() + 1).padStart(2, '0'), String(next.getDate()).padStart(2, '0')].join('-');
 
-  if (daysAway === 0) return { text: `${text} · today`, soon: true, daysAway };
-  if (daysAway <= BIRTHDAY_SOON_DAYS) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true, daysAway };
-  return { text, soon: false, daysAway };
+  if (daysAway === 0) return { text: `${text} · today`, soon: true, daysAway, date };
+  if (daysAway <= BIRTHDAY_SOON_DAYS) return { text: `${text} · in ${plural(daysAway, 'day')}`, soon: true, daysAway, date };
+  return { text, soon: false, daysAway, date };
 }
 
 // Whether something already went to this person ahead of their coming birthday.
@@ -169,9 +174,13 @@ function birthdayMailSent(c) {
 }
 
 // The birthday line for someone on the write-next list, however far off the birthday is.
-function listedBirthday(c) {
+function listedBirthday(item) {
+  const c = listedContact(item);
   const info = c && birthdayInfo(c);
   if (!info) return '';
+  // Still here after the day itself: say so, rather than counting down to next year.
+  const daysSince = item.birthdayDate ? daysBetween(item.birthdayDate, todayStr()) : 0;
+  if (daysSince > 0 && daysSince <= 60) return `<p class="meta soon">Birthday was ${plural(daysSince, 'day')} ago</p>`;
   const { daysAway, soon } = info;
   const away = daysAway > 60 ? ` · in about ${Math.round(daysAway / 30.4)} months` : ` · in ${plural(daysAway, 'day')}`;
   const sent = birthdayMailSent(c);
@@ -205,6 +214,7 @@ function emptyState(title, text, action, label) {
 // ---------- rendering ----------
 
 function render() {
+  syncBirthdays();
   renderBackup();
   renderWriteNext();
   renderStats();
@@ -344,17 +354,40 @@ function renderContacts() {
   list.innerHTML = html;
 }
 
-// People to write to soon, plus a gentle suggestion for birthdays coming up
-// (unless something is already on its way for it).
+function listedContact(item) {
+  return contactById(item.contactId) ?? findContactByName(item.name);
+}
+
+// Puts people with a birthday coming up on the list, unless something has already been sent
+// or they were removed for this birthday. Not counted as a change to back up.
+function syncBirthdays() {
+  const before = JSON.stringify(state.writeNext);
+  const settled = (c) => birthdayMailSent(c) || c.birthdaySkipped === birthdayInfo(c).date;
+  state.writeNext = state.writeNext.filter((item) => {
+    const c = item.auto && listedContact(item);
+    return !(c && birthdayInfo(c) && birthdayInfo(c).date === item.birthdayDate && settled(c));
+  });
+  for (const c of state.contacts) {
+    const info = birthdayInfo(c);
+    if (!info?.soon || settled(c) || state.writeNext.some((item) => listedContact(item) === c)) continue;
+    state.writeNext.push({
+      id: crypto.randomUUID(), name: c.name, note: '', addedDate: todayStr(), updatedAt: new Date().toISOString(),
+      auto: true, contactId: c.id, birthdayDate: info.date,
+    });
+  }
+  if (JSON.stringify(state.writeNext) !== before) storeState();
+}
+
+// People to write to soon; birthdays coming up are added by themselves.
 function renderWriteNext() {
   const items = [...state.writeNext].sort((a, b) => a.addedDate.localeCompare(b.addedDate));
   $('#write-next-count').textContent = items.length ? `${items.length} on your list` : '';
 
   const rows = items.map((item) => `<li>
       <div class="who">
-        <b>${nameLink(item.name, findContactByName(item.name))}</b>
-        <p class="meta">${[item.note && esc(item.note), `added ${addedWhen(item.addedDate)}`].filter(Boolean).join(' · ')}</p>
-        ${listedBirthday(findContactByName(item.name))}
+        <b>${nameLink(item.name, listedContact(item))}</b>
+        <p class="meta">${[item.note && esc(item.note), `added ${item.auto ? 'by Selma ' : ''}${addedWhen(item.addedDate)}`].filter(Boolean).join(' · ')}</p>
+        ${listedBirthday(item)}
       </div>
       <div class="actions">
         <button class="link" data-action="write-now" data-id="${item.id}">Log a mailing</button>
@@ -363,19 +396,7 @@ function renderWriteNext() {
       </div>
     </li>`);
 
-  const suggestions = state.contacts
-    .filter((c) => birthdayInfo(c)?.soon && !onWriteNext(c.name) && !birthdayMailSent(c))
-    .map((c) => `<li class="suggestion">
-      <div class="who">
-        <b>${nameLink(c.name, c)}</b>
-        <p class="meta soon">${esc(birthdayInfo(c).text)}</p>
-      </div>
-      <div class="actions">
-        <button class="link" data-action="add-write-next" data-id="${c.id}">Add to list</button>
-      </div>
-    </li>`);
-
-  $('#write-next-list').innerHTML = rows.join('') + suggestions.join('');
+  $('#write-next-list').innerHTML = rows.join('');
 }
 
 function addedWhen(date) {
@@ -405,9 +426,14 @@ function addToWriteNext(name, note = '') {
 }
 
 function removeFromWriteNext(id) {
+  const removed = state.writeNext.find((item) => item.id === id);
+  const c = listedContact(removed);
+  const birthday = c && birthdayInfo(c);
+  if (birthday?.soon) c.birthdaySkipped = birthday.date;
   state.writeNext = state.writeNext.filter((item) => item.id !== id);
   saveState();
   render();
+  if (birthday?.soon) toast(`Removed · Selma won’t add ${removed.name} again for this birthday`);
 }
 
 $('#write-next-form').addEventListener('submit', (e) => {
@@ -435,7 +461,7 @@ writeNextEditForm.addEventListener('submit', (e) => {
     toast(`${name} is already on your list`);
     return;
   }
-  Object.assign(item, { name, note: writeNextEditForm.elements.note.value.trim(), updatedAt: new Date().toISOString() });
+  Object.assign(item, { name, contactId: findContactByName(name)?.id ?? item.contactId ?? null, note: writeNextEditForm.elements.note.value.trim(), updatedAt: new Date().toISOString() });
   saveState();
   render();
   writeNextDialog.close();
@@ -471,7 +497,7 @@ function contactCard(c) {
     <div class="contact-actions">
       <button class="btn small" data-action="copy-address" data-id="${c.id}">Copy address</button>
       <button class="btn small" data-action="new-mailing" data-id="${c.id}">Log a mailing</button>
-      ${onWriteNext(c.name)
+      ${state.writeNext.some((item) => listedContact(item) === c)
         ? '<span class="meta">On your write-next list</span>'
         : `<button class="btn small" data-action="add-write-next" data-id="${c.id}">Write next</button>`}
       <button class="btn small quiet" data-action="edit-contact" data-id="${c.id}">Edit</button>
@@ -632,7 +658,8 @@ mailingForm.addEventListener('submit', (e) => {
   if (index >= 0) state.mailings[index] = mailing;
   else state.mailings.push(mailing);
   // Sending to someone on the write-next list ticks them off.
-  const listed = index < 0 && onWriteNext(toName);
+  const listed = index < 0 && (onWriteNext(toName)
+    ?? state.writeNext.find((item) => mailing.toContactId && item.contactId === mailing.toContactId));
   if (listed) state.writeNext = state.writeNext.filter((item) => item !== listed);
   saveState();
   render();
@@ -677,7 +704,7 @@ contactForm.addEventListener('submit', (e) => {
     toast('That month does not have that many days');
     return;
   }
-  const contact = { id: editingContactId ?? crypto.randomUUID(), ...data, updatedAt: new Date().toISOString() };
+  const contact = { ...contactById(editingContactId), id: editingContactId ?? crypto.randomUUID(), ...data, updatedAt: new Date().toISOString() };
 
   const index = state.contacts.findIndex((c) => c.id === contact.id);
   if (index >= 0) {
@@ -781,7 +808,9 @@ function mergeBackup(data) {
       continue;
     }
     localIdFor.set(incoming.id, existing.id);
+    const skipped = [incoming.birthdaySkipped, existing.birthdaySkipped].filter(Boolean).sort().pop();
     if (isNewer(incoming, existing)) Object.assign(existing, incoming, { id: existing.id });
+    if (skipped) existing.birthdaySkipped = skipped;
   }
 
   for (const original of data.mailings) {
@@ -797,14 +826,17 @@ function mergeBackup(data) {
   }
 
   let newListed = 0;
-  for (const incoming of data.writeNext ?? []) {
-    const existing = state.writeNext.find((item) => item.id === incoming.id) ?? onWriteNext(incoming.name);
+  for (const original of data.writeNext ?? []) {
+    const incoming = { ...original, contactId: localIdFor.get(original.contactId) ?? null };
+    const existing = state.writeNext.find((item) => item.id === incoming.id)
+      ?? onWriteNext(incoming.name)
+      ?? state.writeNext.find((item) => incoming.contactId && item.contactId === incoming.contactId);
     if (existing) {
       if (isNewer(incoming, existing)) Object.assign(existing, incoming, { id: existing.id });
       continue;
     }
     state.writeNext.push(incoming);
-    newListed += 1;
+    if (!incoming.auto) newListed += 1;
   }
 
   saveState();
@@ -848,8 +880,9 @@ document.addEventListener('click', (e) => {
     case 'delete-mailing': deleteMailing(); break;
     case 'write-now': {
       const item = state.writeNext.find((i) => i.id === id);
-      openMailingDialog(null, findContactByName(item.name)?.id);
-      mailingForm.elements.toName.value = item.name;
+      const contact = listedContact(item);
+      openMailingDialog(null, contact?.id);
+      mailingForm.elements.toName.value = contact?.name ?? item.name;
       break;
     }
     case 'add-write-next': addToWriteNext(contactById(id).name); break;

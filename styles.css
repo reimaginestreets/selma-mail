@@ -97,7 +97,6 @@ main { padding-top: 28px; padding-bottom: 40px; min-height: 55vh; }
 .write-next-list .who b { font-weight: 500; }
 .write-next-list .who .meta { margin: 0; }
 .write-next-list .actions { display: flex; gap: 14px; flex: none; }
-.write-next-list .suggestion .who b { font-weight: 400; color: var(--muted); }
 .link.quiet { color: var(--muted); }
 
 /* Stats */
